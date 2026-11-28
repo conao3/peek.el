@@ -48,7 +48,7 @@
 
 (defun peek-error ()
   "Peek current line."
-  (pop-to-buffer (peek--error-noselect)))
+  (pop-to-buffer (peek-error-noselect)))
 
 (defun peek-error-noselect ()
   "Peek current line with noselect."
@@ -66,7 +66,8 @@
            (not (equal (selected-window) peek-window)))
       (set-window-buffer peek-window buf))
      (t
-      (setq-local peek-window (display-buffer buf))))))
+      (setq-local peek-window (display-buffer buf))))
+    buf))
 
 (defun peek-mode--hook-function ()
   "Hook function for `post-command-hook' in `peek-mode'.
@@ -80,7 +81,7 @@ see `next-error-follow-mode-post-command-hook'."
   "Setup peek-mode."
   (setq-local peek-window (let ((w (next-window)))
                             (unless (equal w (selected-window)) w)))
-  (add-hook 'post-command-hook 'peek-mode--hook-function))
+  (add-hook 'post-command-hook 'peek-mode--hook-function nil t))
 
 (defun peek-mode--teardown ()
   "Setup peek-mode."
