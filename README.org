@@ -54,6 +54,10 @@ After running a grep or compile command, enable peek-mode in the compilation buf
 M-x peek-mode
 #+end_src
 
+[[./images/peek-mode.png]]
+
+The =*grep*= buffer (top) and the peek window (bottom), shown with sample files and the =modus-operandi= theme.
+
 As you navigate through the results using =n= and =p= (or any movement commands), the corresponding file location will be displayed in the peek window.
 
 To disable the preview, run =M-x peek-mode= again to toggle it off.
