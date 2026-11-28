@@ -128,10 +128,11 @@ the peek window shows the file."
     (:= (peek-tests--count-after #'peek-tests--move-in-grep-buffer 1 -1) 0)
     (:= (peek-tests--count-after #'peek-tests--move-in-other-buffer 1 -1) 0)))
 
-(cort-deftest peek-error
-  '((:equal (peek-tests--peek-error nil) '(t 3))
-    (:equal (peek-tests--peek-error t) '(t 3))
-    (:equal (peek-tests--peek-error-noselect) '(t t))))
+(when (version<= "27.1" emacs-version)
+  (cort-deftest peek-error
+    '((:equal (peek-tests--peek-error nil) '(t 3))
+      (:equal (peek-tests--peek-error t) '(t 3))
+      (:equal (peek-tests--peek-error-noselect) '(t t)))))
 
 ;; (provide 'peek-tests)
 
