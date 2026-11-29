@@ -118,6 +118,19 @@ the peek window shows the file."
       (list (eq grep-window (selected-window))
             (equal (buffer-file-name (window-buffer peek-window)) file)))))
 
+(defun peek-tests--peek-error-in-mode (&rest modes)
+  "Return the result of `peek-error-noselect' after calling each of MODES.
+The value is t if the file is peeked, or the error message."
+  (peek-tests--with-grep-buffer
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert "a.txt:1: error foo\na.txt:3: error foo\n"))
+    (mapc #'funcall modes)
+    (goto-char (point-min))
+    (condition-case err
+        (equal (buffer-file-name (peek-error-noselect)) file)
+      (error (error-message-string err)))))
+
 (cort-deftest peek-mode-hook
   '((:equal (peek-tests--hook-state-after 1) '(t nil))
     (:equal (peek-tests--hook-state-after 1 -1) '(nil nil))))
@@ -128,11 +141,17 @@ the peek window shows the file."
     (:= (peek-tests--count-after #'peek-tests--move-in-grep-buffer 1 -1) 0)
     (:= (peek-tests--count-after #'peek-tests--move-in-other-buffer 1 -1) 0)))
 
-(when (version<= "27.1" emacs-version)
-  (cort-deftest peek-error
-    '((:equal (peek-tests--peek-error nil) '(t 3))
-      (:equal (peek-tests--peek-error t) '(t 3))
-      (:equal (peek-tests--peek-error-noselect) '(t t)))))
+(cort-deftest peek-error
+  '((:equal (peek-tests--peek-error nil) '(t 3))
+    (:equal (peek-tests--peek-error t) '(t 3))
+    (:equal (peek-tests--peek-error-noselect) '(t t))))
+
+(cort-deftest peek-error-supported-mode
+  '((:equal (peek-tests--peek-error-in-mode #'compilation-mode) t)
+    (:equal (peek-tests--peek-error-in-mode #'text-mode #'compilation-minor-mode) t)
+    (:equal (peek-tests--peek-error-in-mode #'text-mode #'compilation-shell-minor-mode) t)
+    (:equal (peek-tests--peek-error-in-mode #'text-mode)
+            "Major-mode: text-mode is not supported")))
 
 ;; (provide 'peek-tests)
 

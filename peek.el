@@ -44,7 +44,7 @@
 
 ;;; Main
 
-(declare-function 'compile-goto-error "compile")
+(declare-function compile-goto-error "compile")
 
 (defun peek-error ()
   "Peek current line."
@@ -54,10 +54,12 @@
   "Peek current line with noselect."
   (interactive)
   (let ((buf (cond
-              ((derived-mode-p major-mode '(compilation-mode))
+              ((or (derived-mode-p 'compilation-mode)
+                   (bound-and-true-p compilation-minor-mode)
+                   (bound-and-true-p compilation-shell-minor-mode))
                (save-window-excursion
                  (compile-goto-error)
-                 (current-buffer)))
+                 (window-buffer)))
               (t
                (error "Major-mode: %s is not supported" major-mode)))))
     (cond
