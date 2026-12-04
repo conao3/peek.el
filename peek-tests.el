@@ -40,6 +40,7 @@
           (inhibit-message t))
      (unwind-protect
          (save-window-excursion
+           (set-frame-size (selected-frame) 80 24)
            (with-temp-file file
              (insert "foo 1\nbar 2\nfoo 3\n"))
            (with-current-buffer results
@@ -235,9 +236,9 @@ The value is t if the file is peeked, or the error message."
       (forward-line -1)
       (let ((position (point)))
         (run-hooks 'post-command-hook)
-        (list (condition-case nil
+        (list (condition-case err
                   (peek-error-noselect)
-                (user-error 'user-error))
+                (error (error-message-string err)))
               (= (point) position)
               (eq (selected-window) results)
               (eq peek-window preview)
@@ -297,7 +298,7 @@ The value is t if the file is peeked, or the error message."
 (cort-deftest peek-preview-refresh
   '((:= (peek-tests--refresh-after-mode-toggle) 1)
     (:= (peek-tests--refresh-after-output) 3)
-    (:equal (peek-tests--empty-result) '(user-error t t t 1))
+    (:equal (peek-tests--empty-result) '("No grep hit here" t t t 1))
     (:equal (peek-tests--missing-file) '(t nil nil))))
 
 ;; Local Variables:
