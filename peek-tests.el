@@ -25,6 +25,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'cort)
 (require 'grep)
 (require 'peek)
@@ -34,13 +35,14 @@
   (declare (indent 0) (debug t))
   `(let* ((dir (file-name-as-directory (make-temp-file "peek-tests-" t)))
           (file (expand-file-name "a.txt" dir))
+          (results (generate-new-buffer "*peek-tests-results*"))
           (default-directory dir)
           (inhibit-message t))
      (unwind-protect
          (save-window-excursion
            (with-temp-file file
              (insert "foo 1\nbar 2\nfoo 3\n"))
-           (with-temp-buffer
+           (with-current-buffer results
              (setq default-directory dir)
              (insert "a.txt:1:foo 1\na.txt:3:foo 3\n")
              (grep-mode)
@@ -48,7 +50,7 @@
              (switch-to-buffer (current-buffer))
              (goto-char (point-min))
              ,@body))
-       (remove-hook 'post-command-hook 'peek-mode--hook-function)
+       (when (buffer-live-p results) (kill-buffer results))
        (let ((buf (get-file-buffer file)))
          (when buf (kill-buffer buf)))
        (delete-directory dir t))))
@@ -153,7 +155,150 @@ The value is t if the file is peeked, or the error message."
     (:equal (peek-tests--peek-error-in-mode #'text-mode)
             "Major-mode: text-mode is not supported")))
 
-;; (provide 'peek-tests)
+(defun peek-tests--preview-lifecycle ()
+  "Return the state after previewing, moving, focusing and quitting."
+  (peek-tests--with-grep-buffer
+    (let* ((results (selected-window))
+           (other (split-window-right))
+           (other-buffer (get-buffer-create " *peek-tests-other*"))
+           preview)
+      (unwind-protect
+          (progn
+            (set-window-buffer other other-buffer)
+            (peek-mode 1)
+            (run-hooks 'post-command-hook)
+            (setq preview peek-window)
+            (forward-line 1)
+            (run-hooks 'post-command-hook)
+            (list (eq peek-window preview)
+                  (eq (selected-window) results)
+                  (with-selected-window preview (line-number-at-pos))
+                  (eq (window-buffer other) other-buffer)
+                  (progn (call-interactively #'peek-error)
+                         (eq (selected-window) preview))
+                  (progn (call-interactively #'peek-quit)
+                         (eq (selected-window) results))
+                  (window-live-p preview)
+                  peek-mode
+                  (eq (window-buffer other) other-buffer)))
+        (kill-buffer other-buffer)))))
+
+(defun peek-tests--preserve-visible-source ()
+  "Return the points of the preview and an existing source window."
+  (peek-tests--with-grep-buffer
+    (let* ((source (find-file-noselect file))
+           (other (split-window-right)))
+      (set-window-buffer other source)
+      (set-window-point other 1)
+      (forward-line 1)
+      (peek-error-noselect)
+      (list (window-point peek-window) (window-point other)))))
+
+(defun peek-tests--close-after (&rest cleanup)
+  "Return whether a preview remains after calling CLEANUP."
+  (peek-tests--with-grep-buffer
+    (peek-error-noselect)
+    (let ((preview peek-window))
+      (mapc #'funcall cleanup)
+      (window-live-p preview))))
+
+(defun peek-tests--repurposed-window ()
+  "Return whether disabling peek preserves a repurposed window."
+  (peek-tests--with-grep-buffer
+    (peek-mode 1)
+    (peek-error-noselect)
+    (let ((preview peek-window))
+      (set-window-buffer preview (get-buffer-create "*scratch*"))
+      (peek-mode -1)
+      (window-live-p preview))))
+
+(defun peek-tests--refresh-after-mode-toggle ()
+  "Return the preview line after toggling the mode on the same result."
+  (peek-tests--with-grep-buffer
+    (peek-mode 1)
+    (run-hooks 'post-command-hook)
+    (peek-mode -1)
+    (peek-mode 1)
+    (run-hooks 'post-command-hook)
+    (with-selected-window peek-window (line-number-at-pos))))
+
+(defun peek-tests--empty-result ()
+  "Return the state after trying to preview a line without a result."
+  (peek-tests--with-grep-buffer
+    (peek-mode 1)
+    (run-hooks 'post-command-hook)
+    (let ((preview peek-window)
+          (results (selected-window))
+          (inhibit-read-only t))
+      (goto-char (point-max))
+      (insert "\nNo match here.\n")
+      (forward-line -1)
+      (let ((position (point)))
+        (run-hooks 'post-command-hook)
+        (list (condition-case nil
+                  (peek-error-noselect)
+                (user-error 'user-error))
+              (= (point) position)
+              (eq (selected-window) results)
+              (eq peek-window preview)
+              (with-selected-window preview (line-number-at-pos)))))))
+
+(defun peek-tests--refresh-after-output ()
+  "Return the preview line when output arrives at the current line."
+  (peek-tests--with-grep-buffer
+    (goto-char (point-max))
+    (peek-mode 1)
+    (run-hooks 'post-command-hook)
+    (save-excursion
+      (let ((inhibit-read-only t))
+        (insert "a.txt:3:foo 3\n")))
+    (run-hooks 'post-command-hook)
+    (with-selected-window peek-window (line-number-at-pos))))
+
+(defun peek-tests--missing-file ()
+  "Return whether automatic preview reaches a missing-file prompt."
+  (peek-tests--with-grep-buffer
+    (let ((inhibit-read-only t)
+          attempted prompted)
+      (goto-char (point-max))
+      (insert "missing.txt:1:foo\n")
+      (forward-line -1)
+      (peek-mode 1)
+      (cl-letf (((symbol-function 'read-file-name)
+                 (lambda (&rest _args)
+                   (setq attempted t)
+                   (run-hooks 'minibuffer-setup-hook)
+                   (setq prompted t)
+                   file)))
+        (run-hooks 'post-command-hook))
+      (list attempted prompted (window-live-p peek-window)))))
+
+(defun peek-tests--navigation-bindings ()
+  "Return navigation commands with peek enabled and after disabling it."
+  (peek-tests--with-grep-buffer
+    (peek-mode 1)
+    (let ((active (mapcar #'command-remapping
+                          '(next-error-no-select previous-error-no-select))))
+      (peek-mode -1)
+      (append active
+              (mapcar #'command-remapping
+                      '(next-error-no-select previous-error-no-select))))))
+
+(cort-deftest peek-preview-window
+  '((:equal (peek-tests--preview-lifecycle)
+            '(t t 3 t t t nil nil t))
+    (:equal (peek-tests--preserve-visible-source) '(13 1))
+    (:equal (peek-tests--close-after #'fundamental-mode) nil)
+    (:equal (peek-tests--close-after #'kill-buffer) nil)
+    (:equal (peek-tests--repurposed-window) t)
+    (:equal (peek-tests--navigation-bindings)
+            '(compilation-next-error compilation-previous-error nil nil))))
+
+(cort-deftest peek-preview-refresh
+  '((:= (peek-tests--refresh-after-mode-toggle) 1)
+    (:= (peek-tests--refresh-after-output) 3)
+    (:equal (peek-tests--empty-result) '(user-error t t t 1))
+    (:equal (peek-tests--missing-file) '(t nil nil))))
 
 ;; Local Variables:
 ;; indent-tabs-mode: nil

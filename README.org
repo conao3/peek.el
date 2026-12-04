@@ -61,7 +61,12 @@ The =*grep*= buffer (top) and the peek window (bottom), shown with sample files 
 
 As you navigate through the results using =n= and =p= (or any movement commands), the corresponding file location will be displayed in the peek window.
 
-To disable the preview, run =M-x peek-mode= again to toggle it off.
+To preview a single result while keeping focus in the results window, run
+=M-x peek-error-noselect=. Run =M-x peek-error= to select the preview window.
+
+Run =M-x peek-quit= from either window to close the preview and turn off
+automatic previewing. Toggling off =peek-mode= in the results window also
+closes the preview.
 
 ** Key Bindings
 
@@ -84,7 +89,7 @@ Contributions are welcome. Please feel free to submit issues and pull requests o
 1. Install [[https://github.com/cask/cask][Cask]] for dependency management
 2. Clone the repository
 3. Run =make= to set up git hooks
-4. Run =make test= to verify your changes
+4. Run =make check= to lint and test your changes
 
 ** Submitting Changes
 

@@ -23,7 +23,9 @@
 
 ;;; Commentary:
 
-;; Show peek window for grep.
+;; Enable `peek-mode' in a grep or compilation buffer to preview the
+;; source location as you move through results.  Use `peek-error' to
+;; select the preview and `peek-quit' to close it.
 
 
 ;;; Code:
@@ -34,70 +36,124 @@
   :link '(url-link :tag "Github" "https://github.com/conao3/peek.el"))
 
 
-;;; Functions
+(require 'compile)
 
-(defvar compilation-current-error)
-(defvar compilation-context-lines)
 (defvar-local peek-window nil "The window used by peek.")
-(defvar-local peek-last-error-line nil "Last visit error line.")
+(defvar-local peek--last-location nil
+  "The line start and modification tick of the last automatic preview.")
 
-
-;;; Main
+(defun peek--window-p (window)
+  "Return non-nil if WINDOW is this buffer's preview window."
+  (and (window-live-p window)
+       (eq (window-dedicated-p window) 'peek)
+       (eq (window-parameter window 'peek-owner) (current-buffer))))
 
-(declare-function compile-goto-error "compile")
+(defun peek--close ()
+  "Close the preview window owned by the current buffer."
+  (let ((window peek-window))
+    (setq peek-window nil)
+    (when (peek--window-p window)
+      (set-window-parameter window 'peek-owner nil)
+      (set-window-dedicated-p window nil)
+      (unless (eq window (frame-root-window (window-frame window)))
+        (save-current-buffer (delete-window window)))))
+  (remove-hook 'change-major-mode-hook #'peek--close t)
+  (remove-hook 'kill-buffer-hook #'peek--close t))
 
+(defun peek--show (buffer position)
+  "Show BUFFER at POSITION in the preview window."
+  (unless (and (peek--window-p peek-window)
+               (eq (window-frame peek-window) (selected-frame))
+               (not (eq peek-window (selected-window))))
+    (let ((window (condition-case nil
+                      (split-window (selected-window) nil 'below)
+                    (error (split-window (selected-window) nil 'right)))))
+      (peek--close)
+      (setq peek-window window)
+      (set-window-parameter window 'peek-owner (current-buffer))
+      (add-hook 'change-major-mode-hook #'peek--close nil t)
+      (add-hook 'kill-buffer-hook #'peek--close nil t)))
+  (set-window-buffer peek-window buffer)
+  (set-window-dedicated-p peek-window 'peek)
+  (set-window-point peek-window position))
+
+;;;###autoload
 (defun peek-error ()
-  "Peek current line."
-  (pop-to-buffer (peek-error-noselect)))
-
-(defun peek-error-noselect ()
-  "Peek current line with noselect."
+  "Preview the source location at point and select its window."
   (interactive)
-  (let ((buf (cond
-              ((or (derived-mode-p 'compilation-mode)
-                   (bound-and-true-p compilation-minor-mode)
-                   (bound-and-true-p compilation-shell-minor-mode))
-               (save-window-excursion
-                 (compile-goto-error)
-                 (window-buffer)))
-              (t
-               (error "Major-mode: %s is not supported" major-mode)))))
+  (peek-error-noselect)
+  (select-window peek-window)
+  (current-buffer))
+
+;;;###autoload
+(defun peek-error-noselect ()
+  "Preview the source location at point and return its buffer.
+Keep the results window selected."
+  (interactive)
+  (unless (compilation-buffer-p (current-buffer))
+    (user-error "Major-mode: %s is not supported" major-mode))
+  (unless (eq (current-buffer) (window-buffer))
+    (user-error "Select the results window before previewing"))
+  (let* ((display-buffer-overriding-action
+          '((display-buffer-same-window) (inhibit-same-window . nil)))
+         (location (save-excursion
+                     (save-window-excursion
+                       (compilation-next-error 0)
+                       (compile-goto-error)
+                       (cons (window-buffer) (window-point))))))
+    (peek--show (car location) (cdr location))
+    (car location)))
+
+;;;###autoload
+(defun peek-quit ()
+  "Close the preview and turn off automatic previewing."
+  (interactive)
+  (let* ((window (selected-window))
+         (owner (and (eq (window-dedicated-p window) 'peek)
+                     (window-parameter window 'peek-owner)))
+         (results (and (buffer-live-p owner) (get-buffer-window owner))))
+    (if (buffer-live-p owner)
+        (with-current-buffer owner (peek-mode -1))
+      (peek-mode -1))
     (cond
-     ((and peek-window
-           (window-live-p peek-window)
-           (not (equal (selected-window) peek-window)))
-      (set-window-buffer peek-window buf))
-     (t
-      (setq-local peek-window (display-buffer buf))))
-    buf))
+     ((window-live-p results) (select-window results))
+     ((and (buffer-live-p owner) (window-live-p window))
+      (switch-to-buffer owner)))))
 
 (defun peek-mode--hook-function ()
-  "Hook function for `post-command-hook' in `peek-mode'.
-see `next-error-follow-mode-post-command-hook'."
-  (unless (equal peek-last-error-line (line-number-at-pos))
-    (setq peek-last-error-line (line-number-at-pos))
-    (ignore-errors
-      (peek-error-noselect))))
+  "Preview the source location when point moves to another results line."
+  (let ((location (cons (line-beginning-position)
+                        (buffer-chars-modified-tick))))
+    (unless (equal peek--last-location location)
+      (setq peek--last-location location)
+      (let ((inhibit-message t)
+            (message-log-max nil)
+            (use-dialog-box nil))
+        (ignore-errors
+          (minibuffer-with-setup-hook
+              (lambda () (user-error "Automatic preview cannot prompt"))
+            (peek-error-noselect)))))))
 
-(defun peek-mode--setup ()
-  "Setup peek-mode."
-  (setq-local peek-window (let ((w (next-window)))
-                            (unless (equal w (selected-window)) w)))
-  (add-hook 'post-command-hook 'peek-mode--hook-function nil t))
-
-(defun peek-mode--teardown ()
-  "Setup peek-mode."
-  (remove-hook 'post-command-hook 'peek-mode--hook-function t))
+(defvar peek-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map [remap next-error-no-select] #'compilation-next-error)
+    (define-key map [remap previous-error-no-select] #'compilation-previous-error)
+    map)
+  "Keymap for `peek-mode'.")
 
 ;;;###autoload
 (define-minor-mode peek-mode
-  "Enable peek-mode.
-Minor change from `next-error-follow-minor-mode'."
+  "Preview source locations as point moves through compilation results."
   :lighter " peek"
   :group 'peek
+  (setq peek--last-location nil)
   (if peek-mode
-      (peek-mode--setup)
-    (peek-mode--teardown)))
+      (if (compilation-buffer-p (current-buffer))
+          (add-hook 'post-command-hook #'peek-mode--hook-function nil t)
+        (setq peek-mode nil)
+        (user-error "Major-mode: %s is not supported" major-mode))
+    (remove-hook 'post-command-hook #'peek-mode--hook-function t)
+    (peek--close)))
 
 (provide 'peek)
 
