@@ -40,7 +40,9 @@
           (inhibit-message t))
      (unwind-protect
          (save-window-excursion
-           (set-frame-size (selected-frame) 80 24)
+           ;; Older batch Emacs starts with a 10-column root window.
+           (when (< (window-total-width) (* 2 window-min-width))
+             (set-frame-size (selected-frame) 80 24))
            (with-temp-file file
              (insert "foo 1\nbar 2\nfoo 3\n"))
            (with-current-buffer results
