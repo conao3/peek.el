@@ -38,6 +38,8 @@
 
 (require 'compile)
 
+(defvar compilation-arrow-overlay)
+
 (defcustom peek-window-side 'below
   "Preferred side for a new preview window.
 If the results window cannot be split on this side, try the other
