@@ -38,9 +38,17 @@
 
 (require 'compile)
 
+(defcustom peek-window-side 'below
+  "Preferred side for a new preview window.
+If the results window cannot be split on this side, try the other
+side.  Existing preview windows are not moved."
+  :type '(choice (const :tag "Below the results" below)
+                 (const :tag "To the right of the results" right))
+  :group 'peek)
+
 (defvar-local peek-window nil "The window used by peek.")
 (defvar-local peek--last-location nil
-  "The line start and modification tick of the last automatic preview.")
+  "The results window, line start, and tick of the last automatic preview.")
 
 (defun peek--window-p (window)
   "Return non-nil if WINDOW is this buffer's preview window."
@@ -60,14 +68,21 @@
   (remove-hook 'change-major-mode-hook #'peek--close t)
   (remove-hook 'kill-buffer-hook #'peek--close t))
 
+(defun peek--split-window ()
+  "Split the results window for a preview, or signal a user error."
+  (let* ((window (selected-window))
+         (primary (if (eq peek-window-side 'right) 'right 'below))
+         (fallback (if (eq primary 'below) 'right 'below)))
+    (or (ignore-errors (split-window window nil primary))
+        (ignore-errors (split-window window nil fallback))
+        (user-error "Not enough room for a peek window"))))
+
 (defun peek--show (buffer position)
   "Show BUFFER at POSITION in the preview window."
   (unless (and (peek--window-p peek-window)
                (eq (window-frame peek-window) (selected-frame))
                (not (eq peek-window (selected-window))))
-    (let ((window (condition-case nil
-                      (split-window (selected-window) nil 'below)
-                    (error (split-window (selected-window) nil 'right)))))
+    (let ((window (peek--split-window)))
       (peek--close)
       (setq peek-window window)
       (set-window-parameter window 'peek-owner (current-buffer))
@@ -99,7 +114,15 @@ Keep the results window selected."
          (location (save-excursion
                      (save-window-excursion
                        (compilation-next-error 0)
-                       (compile-goto-error)
+                       ;; Resolve the diagnostic without the cursor and hooks
+                       ;; that accompany an ordinary next-error visit.
+                       (let ((compilation-current-error (point))
+                             (compilation-context-lines nil)
+                             (compilation-arrow-overlay nil)
+                             (overlay-arrow-position nil)
+                             (compilation-highlight-regexp nil)
+                             (next-error-highlight nil))
+                         (funcall next-error-function 0 nil))
                        (cons (window-buffer) (window-point))))))
     (peek--show (car location) (cdr location))
     (car location)))
@@ -122,17 +145,18 @@ Keep the results window selected."
 
 (defun peek-mode--hook-function ()
   "Preview the source location when point moves to another results line."
-  (let ((location (cons (line-beginning-position)
-                        (buffer-chars-modified-tick))))
-    (unless (equal peek--last-location location)
-      (setq peek--last-location location)
-      (let ((inhibit-message t)
-            (message-log-max nil)
-            (use-dialog-box nil))
-        (ignore-errors
-          (minibuffer-with-setup-hook
-              (lambda () (user-error "Automatic preview cannot prompt"))
-            (peek-error-noselect)))))))
+  (when (eq (current-buffer) (window-buffer))
+    (let ((location (list (selected-window) (line-beginning-position)
+                          (buffer-chars-modified-tick))))
+      (unless (equal peek--last-location location)
+        (setq peek--last-location location)
+        (let ((inhibit-message t)
+              (message-log-max nil)
+              (use-dialog-box nil))
+          (ignore-errors
+            (minibuffer-with-setup-hook
+                (lambda () (user-error "Automatic preview cannot prompt"))
+              (peek-error-noselect))))))))
 
 (defvar peek-mode-map
   (let ((map (make-sparse-keymap)))

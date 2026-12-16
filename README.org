@@ -78,7 +78,18 @@ You may want to add a convenient binding in compilation-mode:
 
 * Customization
 
-peek.el is designed to work out of the box with sensible defaults. The mode integrates with standard compilation-mode functionality.
+The preview opens below the results window by default. To prefer the
+right side, set =peek-window-side=:
+
+#+begin_src emacs-lisp
+(setq peek-window-side 'right)
+#+end_src
+
+If the preferred split does not fit, Peek tries the other side. Changing
+this setting does not move an open preview; close it and preview again
+to apply the setting.
+
+Previewing leaves the ordinary =next-error= cursor in place.
 
 * Contributing
 
@@ -86,10 +97,17 @@ Contributions are welcome. Please feel free to submit issues and pull requests o
 
 ** Development Setup
 
-1. Install [[https://github.com/cask/cask][Cask]] for dependency management
-2. Clone the repository
-3. Run =make= to set up git hooks
-4. Run =make check= to lint and test your changes
+1. Clone the repository.
+2. Run =make test= to byte-compile Peek and run the ERT suite with Emacs alone.
+   The tests use local fixtures and do not need a package archive.
+3. Run =make check= to also lint the package, using
+   [[https://github.com/cask/cask][Cask]] to install =package-lint=. For an offline check,
+   point =PACKAGE_LINT_LOAD_PATH= at a directory that already contains
+   =package-lint.el=:
+
+   #+begin_src sh
+   make check PACKAGE_LINT_LOAD_PATH=/path/to/package-lint
+   #+end_src
 
 ** Submitting Changes
 

@@ -26,7 +26,7 @@
 ;;; Code:
 
 (require 'cl-lib)
-(require 'cort)
+(require 'ert)
 (require 'grep)
 (require 'peek)
 
@@ -136,27 +136,27 @@ The value is t if the file is peeked, or the error message."
         (equal (buffer-file-name (peek-error-noselect)) file)
       (error (error-message-string err)))))
 
-(cort-deftest peek-mode-hook
-  '((:equal (peek-tests--hook-state-after 1) '(t nil))
-    (:equal (peek-tests--hook-state-after 1 -1) '(nil nil))))
+(ert-deftest peek-mode-hook ()
+  (should (equal (peek-tests--hook-state-after 1) '(t nil)))
+  (should (equal (peek-tests--hook-state-after 1 -1) '(nil nil))))
 
-(cort-deftest peek-mode-follow
-  '((:= (peek-tests--count-after #'peek-tests--move-in-grep-buffer 1) 1)
-    (:= (peek-tests--count-after #'peek-tests--move-in-other-buffer 1) 0)
-    (:= (peek-tests--count-after #'peek-tests--move-in-grep-buffer 1 -1) 0)
-    (:= (peek-tests--count-after #'peek-tests--move-in-other-buffer 1 -1) 0)))
+(ert-deftest peek-mode-follow ()
+  (should (= (peek-tests--count-after #'peek-tests--move-in-grep-buffer 1) 1))
+  (should (= (peek-tests--count-after #'peek-tests--move-in-other-buffer 1) 0))
+  (should (= (peek-tests--count-after #'peek-tests--move-in-grep-buffer 1 -1) 0))
+  (should (= (peek-tests--count-after #'peek-tests--move-in-other-buffer 1 -1) 0)))
 
-(cort-deftest peek-error
-  '((:equal (peek-tests--peek-error nil) '(t 3))
-    (:equal (peek-tests--peek-error t) '(t 3))
-    (:equal (peek-tests--peek-error-noselect) '(t t))))
+(ert-deftest peek-error ()
+  (should (equal (peek-tests--peek-error nil) '(t 3)))
+  (should (equal (peek-tests--peek-error t) '(t 3)))
+  (should (equal (peek-tests--peek-error-noselect) '(t t))))
 
-(cort-deftest peek-error-supported-mode
-  '((:equal (peek-tests--peek-error-in-mode #'compilation-mode) t)
-    (:equal (peek-tests--peek-error-in-mode #'text-mode #'compilation-minor-mode) t)
-    (:equal (peek-tests--peek-error-in-mode #'text-mode #'compilation-shell-minor-mode) t)
-    (:equal (peek-tests--peek-error-in-mode #'text-mode)
-            "Major-mode: text-mode is not supported")))
+(ert-deftest peek-error-supported-mode ()
+  (should (eq (peek-tests--peek-error-in-mode #'compilation-mode) t))
+  (should (eq (peek-tests--peek-error-in-mode #'text-mode #'compilation-minor-mode) t))
+  (should (eq (peek-tests--peek-error-in-mode #'text-mode #'compilation-shell-minor-mode) t))
+  (should (equal (peek-tests--peek-error-in-mode #'text-mode)
+                 "Major-mode: text-mode is not supported")))
 
 (defun peek-tests--preview-lifecycle ()
   "Return the state after previewing, moving, focusing and quitting."
@@ -287,21 +287,116 @@ The value is t if the file is peeked, or the error message."
               (mapcar #'command-remapping
                       '(next-error-no-select previous-error-no-select))))))
 
-(cort-deftest peek-preview-window
-  '((:equal (peek-tests--preview-lifecycle)
-            '(t t 3 t t t nil nil t))
-    (:equal (peek-tests--preserve-visible-source) '(13 1))
-    (:equal (peek-tests--close-after #'fundamental-mode) nil)
-    (:equal (peek-tests--close-after #'kill-buffer) nil)
-    (:equal (peek-tests--repurposed-window) t)
-    (:equal (peek-tests--navigation-bindings)
-            '(compilation-next-error compilation-previous-error nil nil))))
+(ert-deftest peek-preview-window ()
+  (should (equal (peek-tests--preview-lifecycle) '(t t 3 t t t nil nil t)))
+  (should (equal (peek-tests--preserve-visible-source) '(13 1)))
+  (should-not (peek-tests--close-after #'fundamental-mode))
+  (should-not (peek-tests--close-after #'kill-buffer))
+  (should (peek-tests--repurposed-window))
+  (should (equal (peek-tests--navigation-bindings)
+                 '(compilation-next-error compilation-previous-error nil nil))))
 
-(cort-deftest peek-preview-refresh
-  '((:= (peek-tests--refresh-after-mode-toggle) 1)
-    (:= (peek-tests--refresh-after-output) 3)
-    (:equal (peek-tests--empty-result) '("No grep hit here" t t t 1))
-    (:equal (peek-tests--missing-file) '(t nil nil))))
+(ert-deftest peek-preview-refresh ()
+  (should (= (peek-tests--refresh-after-mode-toggle) 1))
+  (should (= (peek-tests--refresh-after-output) 3))
+  (should (equal (peek-tests--empty-result) '("No grep hit here" t t t 1)))
+  (should (equal (peek-tests--missing-file) '(t nil nil))))
+
+(ert-deftest peek-preview-preserves-next-error-state ()
+  (peek-tests--with-grep-buffer
+    (let* ((old-error (point-marker))
+           (old-arrow (copy-marker (point)))
+           (next-error-last-buffer (get-buffer-create " *peek-tests-next-error*"))
+           (old-next-error-buffer next-error-last-buffer)
+           (next-error-hook (list (lambda () (ert-fail "Preview ran next-error-hook")))))
+      (unwind-protect
+          (progn
+            (setq compilation-current-error old-error
+                  overlay-arrow-position old-arrow)
+            (forward-line 1)
+            (let ((point-before (point)))
+              (peek-error-noselect)
+              (should (= (point) point-before))
+              (should (eq compilation-current-error old-error))
+              (should (eq overlay-arrow-position old-arrow))
+              (should (eq next-error-last-buffer old-next-error-buffer))
+              (should (= (with-selected-window peek-window (line-number-at-pos)) 3))))
+        (kill-buffer old-next-error-buffer)))))
+
+(ert-deftest peek-preview-follows-selected-results-window ()
+  (peek-tests--with-grep-buffer
+    (let ((other (split-window-right)))
+      (peek-mode 1)
+      (run-hooks 'post-command-hook)
+      (let ((preview peek-window))
+        (with-selected-window other
+          (goto-char (point-min))
+          (should (= 1 (peek-tests--count-peek
+                        (lambda () (run-hooks 'post-command-hook)
+                          (run-hooks 'post-command-hook)))))
+          (should (eq peek-window preview)))))))
+
+(ert-deftest peek-preview-defaults-below-results ()
+  (peek-tests--with-grep-buffer
+    (let ((peek-window-side 'below)
+          (results (selected-window)))
+      (peek-error-noselect)
+      (should (> (nth 1 (window-edges peek-window))
+                 (nth 1 (window-edges results))))
+      (should (= (car (window-edges peek-window))
+                 (car (window-edges results)))))))
+
+(ert-deftest peek-preview-prefers-right-of-results ()
+  (peek-tests--with-grep-buffer
+    (let ((peek-window-side 'right)
+          (results (selected-window)))
+      (peek-error-noselect)
+      (should (> (car (window-edges peek-window))
+                 (car (window-edges results))))
+      (should (eq (selected-window) results)))))
+
+(ert-deftest peek-preview-falls-back-when-right-split-does-not-fit ()
+  (peek-tests--with-grep-buffer
+    (let ((peek-window-side 'right)
+          (window-min-width (1+ (/ (window-total-width) 2)))
+          (results (selected-window)))
+      (peek-error-noselect)
+      (should (> (nth 1 (window-edges peek-window))
+                 (nth 1 (window-edges results))))
+      (should (eq (selected-window) results)))))
+
+(ert-deftest peek-preview-reports-no-room ()
+  (peek-tests--with-grep-buffer
+    (let ((results (selected-window))
+          sides)
+      (cl-letf (((symbol-function 'split-window)
+                 (lambda (_window _size side &rest _args)
+                   (push side sides)
+                   (error "Cannot split fixture window"))))
+        (should (equal (should-error (peek-error-noselect) :type 'user-error)
+                       '(user-error "Not enough room for a peek window"))))
+      (should (equal sides '(right below)))
+      (should (eq (selected-window) results))
+      (should-not peek-window))))
+
+(ert-deftest peek-preview-reuses-window-across-source-files ()
+  (peek-tests--with-grep-buffer
+    (let ((other-file (expand-file-name "b.txt" dir))
+          (inhibit-read-only t))
+      (unwind-protect
+          (progn
+            (with-temp-file other-file
+              (insert "other 1\nother 2\n"))
+            (peek-error-noselect)
+            (let ((preview peek-window))
+              (goto-char (point-max))
+              (insert "b.txt:2:other 2\n")
+              (forward-line -1)
+              (should (equal (buffer-file-name (peek-error-noselect)) other-file))
+              (should (eq peek-window preview))
+              (should (= (with-selected-window preview (line-number-at-pos)) 2))))
+        (let ((buffer (get-file-buffer other-file)))
+          (when buffer (kill-buffer buffer)))))))
 
 ;; Local Variables:
 ;; indent-tabs-mode: nil

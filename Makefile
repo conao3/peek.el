@@ -8,6 +8,7 @@ REPO_NAME    := peek.el
 
 EMACS        ?= emacs
 CASK         ?= cask
+PACKAGE_LINT_LOAD_PATH ?=
 
 GIT_HOOKS    := pre-commit
 
@@ -36,7 +37,7 @@ help:
 	$(info ========)
 	$(info   - make clean    # Clean compiled files)
 	$(info )
-	$(info Lint and tests require `cask`)
+	$(info Lint requires Cask or a local package-lint via PACKAGE_LINT_LOAD_PATH.)
 	$(info See https://github.com/$(REPO_USER)/$(REPO_NAME)#contribution)
 	$(info )
 
@@ -50,12 +51,19 @@ deps:
 
 build: $(PACKAGE_NAME).elc
 
+ifneq ($(strip $(PACKAGE_LINT_LOAD_PATH)),)
+LINT_EMACS := $(EMACS) -Q --batch -L "$(PACKAGE_LINT_LOAD_PATH)" --eval '(setq package-user-dir (expand-file-name ".cask"))'
+else
+LINT_EMACS := EMACS="$(EMACS)" $(CASK) exec $(EMACS) -Q --batch
 lint: deps
-	EMACS="$(EMACS)" $(CASK) exec $(EMACS) -Q --batch -l package-lint -f package-lint-batch-and-exit $(PACKAGE_NAME).el
+endif
+
+lint:
+	$(LINT_EMACS) -l package-lint -f package-lint-batch-and-exit $(PACKAGE_NAME).el
 	$(EMACS) -Q --batch $(PACKAGE_NAME).el -f checkdoc-batch $(PACKAGE_NAME)-tests.el -f checkdoc-batch
 
-test: build deps
-	EMACS="$(EMACS)" $(CASK) exec $(EMACS) -Q --batch -L . -l $(PACKAGE_NAME)-tests.el -f cort-test-run
+test: build
+	$(EMACS) -Q --batch -L . -l $(PACKAGE_NAME)-tests.el -f ert-run-tests-batch-and-exit
 
 check: lint test
 
