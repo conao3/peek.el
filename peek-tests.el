@@ -206,14 +206,15 @@ The value is t if the file is peeked, or the error message."
       (window-live-p preview))))
 
 (defun peek-tests--repurposed-window ()
-  "Return whether disabling peek preserves a repurposed window."
+  "Return whether disabling peek releases a repurposed window."
   (peek-tests--with-grep-buffer
     (peek-mode 1)
     (peek-error-noselect)
     (let ((preview peek-window))
       (set-window-buffer preview (get-buffer-create "*scratch*"))
       (peek-mode -1)
-      (window-live-p preview))))
+      (and (window-live-p preview)
+           (not (window-parameter preview 'peek-owner))))))
 
 (defun peek-tests--refresh-after-mode-toggle ()
   "Return the preview line after toggling the mode on the same result."

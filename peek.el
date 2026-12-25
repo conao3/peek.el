@@ -52,21 +52,27 @@ side.  Existing preview windows are not moved."
 (defvar-local peek--last-location nil
   "The results window, line start, and tick of the last automatic preview.")
 
+(defun peek--owner-p (window)
+  "Return non-nil if WINDOW records the current buffer as its owner."
+  (and (window-live-p window)
+       (eq (window-parameter window 'peek-owner) (current-buffer))))
+
 (defun peek--window-p (window)
   "Return non-nil if WINDOW is this buffer's preview window."
-  (and (window-live-p window)
-       (eq (window-dedicated-p window) 'peek)
-       (eq (window-parameter window 'peek-owner) (current-buffer))))
+  (and (peek--owner-p window)
+       (eq (window-dedicated-p window) 'peek)))
 
 (defun peek--close ()
   "Close the preview window owned by the current buffer."
   (let ((window peek-window))
     (setq peek-window nil)
-    (when (peek--window-p window)
+    (when (peek--owner-p window)
       (set-window-parameter window 'peek-owner nil)
-      (set-window-dedicated-p window nil)
-      (unless (eq window (frame-root-window (window-frame window)))
-        (save-current-buffer (delete-window window)))))
+      ;; Changing the displayed buffer clears dedication but keeps parameters.
+      (when (eq (window-dedicated-p window) 'peek)
+        (set-window-dedicated-p window nil)
+        (unless (eq window (frame-root-window (window-frame window)))
+          (save-current-buffer (delete-window window))))))
   (remove-hook 'change-major-mode-hook #'peek--close t)
   (remove-hook 'kill-buffer-hook #'peek--close t))
 
