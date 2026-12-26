@@ -83,7 +83,10 @@ side.  Existing preview windows are not moved."
          (fallback (if (eq primary 'below) 'right 'below)))
     (or (ignore-errors (split-window window nil primary))
         (ignore-errors (split-window window nil fallback))
-        (user-error "Not enough room for a peek window"))))
+        (progn
+          ;; Let the hook retry this result once there is room.
+          (setq peek--last-location nil)
+          (user-error "Not enough room for a peek window")))))
 
 (defun peek--show (buffer position)
   "Show BUFFER at POSITION in the preview window."

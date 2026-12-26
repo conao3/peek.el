@@ -76,7 +76,10 @@
 (defun peek-tests--move-in-other-buffer ()
   "Run `post-command-hook' in a buffer where `peek-mode' is not enabled."
   (with-temp-buffer
-    (run-hooks 'post-command-hook)))
+    (save-window-excursion
+      ;; The hook ignores buffers outside the selected window.
+      (switch-to-buffer (current-buffer))
+      (run-hooks 'post-command-hook))))
 
 (defun peek-tests--hook-state ()
   "Return whether the hook function is in the local and the global hook."
@@ -101,7 +104,7 @@
 
 (defun peek-tests--peek-error (split)
   "Return the file and the line selected by `peek-error'.
-If SPLIT is non-nil, show a peek window before calling it."
+If SPLIT is non-nil, first split the results window and enable `peek-mode'."
   (peek-tests--with-grep-buffer
     (when split
       (split-window)
@@ -379,6 +382,18 @@ The value is t if the file is peeked, or the error message."
       (should (equal sides '(right below)))
       (should (eq (selected-window) results))
       (should-not peek-window))))
+
+(ert-deftest peek-preview-recovers-when-room-returns ()
+  (peek-tests--with-grep-buffer
+    (peek-mode 1)
+    (let ((window-min-height (window-total-height))
+          (window-min-width (window-total-width)))
+      (run-hooks 'post-command-hook)
+      (should-not peek-window))
+    (should (= 1 (peek-tests--count-peek
+                  (lambda () (run-hooks 'post-command-hook)
+                    (run-hooks 'post-command-hook)))))
+    (should (equal (buffer-file-name (window-buffer peek-window)) file))))
 
 (ert-deftest peek-preview-reuses-window-across-source-files ()
   (peek-tests--with-grep-buffer
