@@ -1,0 +1,36 @@
+{
+  "base": "c919a2b7f8e10d3ac02e65683eb34ab7c495b83a",
+  "environment": "Codex Cloud, Debian 13 amd64, GNU Emacs 30.1",
+  "command": "make test",
+  "clock": "Python perf_counter_ns around subprocess.run, seconds including startup",
+  "first_run_includes_byte_compile": true,
+  "wall_seconds": [
+    0.340783117,
+    0.190994118,
+    0.196820026,
+    0.19217379,
+    0.194581116,
+    0.187463421,
+    0.188113521,
+    0.196691564,
+    0.207138827,
+    0.167891321
+  ],
+  "median_seconds": 0.193377453,
+  "warm_median_seconds": 0.19217379,
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "passed_per_run": 13,
+  "unexpected_total": 0,
+  "flakes_observed": 0
+}

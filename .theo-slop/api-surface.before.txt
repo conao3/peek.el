@@ -1,0 +1,14 @@
+peek.el c919a2b7f8e10d3ac02e65683eb34ab7c495b83a
+Feature and customization group: peek
+Autoloaded interactive commands:
+  (peek-error) selects the preview and returns the source buffer
+  (peek-error-noselect) returns the source buffer with results selected
+  (peek-quit) closes the preview and disables automatic previewing
+  (peek-mode &optional arg) toggles interactively, positive enables, nonpositive disables
+Option: peek-window-side (below by default, or right)
+Buffer-local state: peek-mode (nil), peek-window (nil)
+Mode hook: peek-mode-hook
+Keymap: peek-mode-map
+  next-error-no-select -> compilation-next-error
+  previous-error-no-select -> compilation-previous-error
+Double-hyphen helpers and window ownership metadata are internal.
